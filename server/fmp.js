@@ -1,11 +1,20 @@
 // FMP API client — all FMP calls go through here
+const { redact } = require('./redact');
+
 const BASE = 'https://financialmodelingprep.com/stable';
 
 async function fmpFetch(path, retries = 1) {
   const key = process.env.FMP_API_KEY;
   if (!key) throw new Error('FMP_API_KEY not set');
   const url = `${BASE}${path}${path.includes('?') ? '&' : '?'}apikey=${key}`;
-  const res  = await fetch(url);
+  // Errors from here reach logs and API responses, so none may carry the key.
+  const fail = what => new Error(redact(`FMP error: ${what} on ${path}`));
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (e) {
+    throw fail(`network failure (${e.message})`);
+  }
   if (res.status === 429 && retries > 0) {
     // Longer backoff + a single retry so a rate-limited burst backs off instead of
     // amplifying itself (was 2 retries at 2s, which piled more calls onto the flood)
@@ -13,8 +22,12 @@ async function fmpFetch(path, retries = 1) {
     await new Promise(r => setTimeout(r, 5000));
     return fmpFetch(path, retries - 1);
   }
-  if (!res.ok) throw new Error(`FMP error: ${res.status} ${url}`);
-  return res.json();
+  if (!res.ok) throw fail(res.status);
+  try {
+    return await res.json();
+  } catch (e) {
+    throw fail(`unreadable response (${e.message})`);
+  }
 }
 
 // Quote for a single symbol
