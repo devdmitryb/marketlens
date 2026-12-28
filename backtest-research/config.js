@@ -13,6 +13,8 @@ module.exports = {
   MAX_GAP_DAYS: 30,            // longer hole in prices = possible reused ticker
   COST: 0.002,
   STOP: 0.15,
+  // Reverse mergers can't be told apart from plain renames in the data, so they are listed by hand.
+  REVERSE_MERGERS: { GRYP: 'Akerna merged into Gryphon Digital Mining (ticker change 2024-02-09)' },
   RANDOM_SEEDS: 100,
   MIN_CALL_INTERVAL_MS: 500,   // 120 calls/min; the deployed app shares the key
 };

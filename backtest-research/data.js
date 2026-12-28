@@ -79,29 +79,35 @@ function buildStock(symbol, adj, raw, today) {
   return s;
 }
 
+// True if prices have a halt or an overnight jump within 10 days of `date`.
+function breaksNear(s, date) {
+  return s.dates.some((d, i) => i && Math.abs(daysBetween(date, d)) <= 10 &&
+    (daysBetween(s.dates[i - 1], d) > 9 || s.o[i] / s.c[i - 1] > 2 || s.o[i] / s.c[i - 1] < 0.5));
+}
+
+// Ticker changes away from this symbol after which its prices carry on.
+function renamedAway(s, changes) {
+  const last = s.dates[s.dates.length - 1];
+  return changes.filter(ch => ch.oldSymbol === s.symbol && ch.date > s.dates[0] && daysBetween(ch.date, last) > C.MAX_GAP_DAYS);
+}
+
 // Returns a reason string if the price history looks like two different companies.
+// A ticker change alone is not enough: it needs a price gap or jump, or a listed reverse merger.
 function reusedReason(s, profile, changes) {
+  if (C.REVERSE_MERGERS[s.symbol]) return `reverse merger: ${C.REVERSE_MERGERS[s.symbol]}`;
   for (let i = 1; i < s.dates.length; i++) {
     const gap = daysBetween(s.dates[i - 1], s.dates[i]);
     if (gap > C.MAX_GAP_DAYS) return `no prices from ${s.dates[i - 1]} to ${s.dates[i]}`;
     const jump = s.o[i] / s.c[i - 1];
     if (gap > 9 && (jump > 2 || jump < 0.5)) return `${jump.toFixed(1)}x price jump across a halt ending ${s.dates[i]}`;
   }
-  const last = s.dates[s.dates.length - 1];
-  for (const ch of changes) {
-    if (ch.oldSymbol === s.symbol && ch.date > s.dates[0] && daysBetween(ch.date, last) > C.MAX_GAP_DAYS) {
-      return `ticker was renamed to ${ch.newSymbol} on ${ch.date} but prices continue to ${last}`;
-    }
+  for (const ch of renamedAway(s, changes)) {
+    if (breaksNear(s, ch.date)) return `ticker was renamed to ${ch.newSymbol} on ${ch.date}, with a price gap or jump there`;
   }
   const ipo = profile?.ipoDate;
   if (ipo && daysBetween(s.dates[0], ipo) > C.MAX_GAP_DAYS) {
-    const near = date => Math.abs(daysBetween(date, ipo)) <= 30;
-    const changed = changes.some(ch => ch.newSymbol === s.symbol && near(ch.date));
-    const broke = s.dates.some((d, i) => i && near(d) &&
-      (daysBetween(s.dates[i - 1], d) > 9 || s.o[i] / s.c[i - 1] > 2 || s.o[i] / s.c[i - 1] < 0.5));
-    if (changed || broke) {
-      return `prices start ${s.dates[0]}, before the current company's IPO date ${ipo}, with a ${changed ? 'ticker change' : 'price break'} near that date`;
-    }
+    const changed = changes.some(ch => ch.newSymbol === s.symbol && Math.abs(daysBetween(ch.date, ipo)) <= 30);
+    if (changed && breaksNear(s, ipo)) return `ticker change near IPO date ${ipo}, with a price gap or jump there`;
   }
   return null;
 }
@@ -179,7 +185,9 @@ async function load(dryRun) {
     u.jumps.push(...bigJumps(s));
     const into = changes.filter(ch => ch.newSymbol === sym && ch.date > s.dates[0]);
     u.renamedInto.push(...into.map(ch => `${ch.oldSymbol} to ${sym} on ${ch.date}`));
-    if (into.length) u.mixed.push(sym);
+    const away = renamedAway(s, changes);
+    u.renamedInto.push(...away.map(ch => `${sym} to ${ch.newSymbol} on ${ch.date} (prices stay under ${sym})`));
+    if (into.length || away.length) u.mixed.push(sym);
     if (s.rawClose.every(x => x == null)) u.noRaw.push(sym);
     stocks.push(s);
     if (stocks.length % 25 === 0) console.log(`  ${stocks.length} symbols loaded (${fmp.stats.network} calls, ${fmp.stats.cached} from cache)`);
