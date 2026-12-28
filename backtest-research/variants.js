@@ -85,12 +85,13 @@ function trend(spy, stocks, { universe = () => true, score = momentum, entry = (
   }, false);
 }
 
+// The symbols TOP 20 holds after a check on `date`, best first.
+const top20Hold = (stocks, date) =>
+  crossSection(stocks, date, () => true, momentum).filter(r => r.above).slice(0, 20).map(r => r.symbol);
+
 // The 20 best-ranked stocks above their 200-day average; positions that stay are not re-traded.
 function top20(spy, stocks) {
-  const months = E.monthlyChecks(spy).map(date => ({
-    date,
-    hold: new Set(crossSection(stocks, date, () => true, momentum).filter(r => r.above).slice(0, 20).map(r => r.symbol)),
-  }));
+  const months = E.monthlyChecks(spy).map(date => ({ date, hold: new Set(top20Hold(stocks, date)) }));
   return E.simulate(spy, stocks, stock => {
     const out = [];
     months.forEach((month, m) => {
@@ -142,6 +143,15 @@ function latestBeat(stock, i) {
     latest.epsActual > latest.epsEstimated && latest.revenueActual > latest.revenueEstimated;
 }
 
+const PULLBACK_BARS = 21;
+
+// The five-day change if bar i is a PULLBACK signal for a stock in `top`, otherwise null.
+function pullbackFall(stock, i, top) {
+  if (i < 252 || !top.has(stock.symbol) || !(stock.c[i] > stock.sma200[i])) return null;
+  const fall = stock.c[i] / stock.c[i - 5] - 1;
+  return fall <= -0.07 ? fall : null;
+}
+
 // Daily momentum ranking; buy a 7% five-day fall in a top-decile stock above its 200-day average.
 function pullback(spy, stocks) {
   const top = new Map();
@@ -152,10 +162,9 @@ function pullback(spy, stocks) {
     const out = [];
     for (let i = 252; i < stock.dates.length; i++) {
       const set = top.get(stock.dates[i]);
-      if (!set || !set.has(stock.symbol) || !(stock.c[i] > stock.sma200[i])) continue;
-      const fall = stock.c[i] / stock.c[i - 5] - 1;
-      if (!(fall <= -0.07)) continue;
-      out.push({ s: i, info: { fall, close: stock.c[i], sma200: stock.sma200[i] }, plan: e => E.afterBars(stock, e, 21, '21 trading days') });
+      const fall = set ? pullbackFall(stock, i, set) : null;
+      if (fall === null) continue;
+      out.push({ s: i, info: { fall, close: stock.c[i], sma200: stock.sma200[i] }, plan: e => E.afterBars(stock, e, PULLBACK_BARS, `${PULLBACK_BARS} trading days`) });
     }
     return out;
   }, false);
@@ -261,4 +270,4 @@ const VARIANTS = [
   { id: 11, name: 'SPY TIMING', noControl: true, run: spy => spyTiming(spy) },
 ];
 
-module.exports = { VARIANTS, trend, marketOffDates, marketClip, lastFourQuarters };
+module.exports = { VARIANTS, momentum, crossSection, topTenth, top20Hold, PULLBACK_BARS, pullbackFall, trend, marketOffDates, marketClip, lastFourQuarters };

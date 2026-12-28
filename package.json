@@ -5,7 +5,8 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "auto:dry-run": "node server/auto/dry-run.js"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",

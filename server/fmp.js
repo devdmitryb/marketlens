@@ -1,11 +1,20 @@
 // FMP API client — all FMP calls go through here
+const { redact } = require('./redact');
+
 const BASE = 'https://financialmodelingprep.com/stable';
 
 async function fmpFetch(path, retries = 1) {
   const key = process.env.FMP_API_KEY;
   if (!key) throw new Error('FMP_API_KEY not set');
   const url = `${BASE}${path}${path.includes('?') ? '&' : '?'}apikey=${key}`;
-  const res  = await fetch(url);
+  // Errors from here reach logs and API responses, so none may carry the key.
+  const fail = what => new Error(redact(`FMP error: ${what} on ${path}`));
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (e) {
+    throw fail(`network failure (${e.message})`);
+  }
   if (res.status === 429 && retries > 0) {
     // Longer backoff + a single retry so a rate-limited burst backs off instead of
     // amplifying itself (was 2 retries at 2s, which piled more calls onto the flood)
@@ -13,8 +22,12 @@ async function fmpFetch(path, retries = 1) {
     await new Promise(r => setTimeout(r, 5000));
     return fmpFetch(path, retries - 1);
   }
-  if (!res.ok) throw new Error(`FMP error: ${res.status} ${url}`);
-  return res.json();
+  if (!res.ok) throw fail(res.status);
+  try {
+    return await res.json();
+  } catch (e) {
+    throw fail(`unreadable response (${e.message})`);
+  }
 }
 
 // Quote for a single symbol
@@ -41,6 +54,17 @@ async function getHistory(sym, fromDate) {
   const arr  = data?.historical || (Array.isArray(data) ? data : []);
   return arr;
 }
+
+// The calls below throw on anything but a list. getHistory and getGrades turn an error body into "no
+// data", which the auto accounts must not mistake for a stock that stopped trading.
+async function getList(path) {
+  const data = await fmpFetch(path);
+  if (!Array.isArray(data)) throw new Error(redact(`FMP error: unexpected response on ${path}: ${JSON.stringify(data).slice(0, 200)}`));
+  return data;
+}
+const getBars = (sym, from) => getList(`/historical-price-eod/full?symbol=${encodeURIComponent(sym)}&from=${from}`);
+const getRawBars = (sym, from) => getList(`/historical-price-eod/non-split-adjusted?symbol=${encodeURIComponent(sym)}&from=${from}`);
+const getGradesStrict = sym => getList(`/grades?symbol=${encodeURIComponent(sym)}`);
 
 // Latest analyst news feed
 async function getGradesLatestNews(limit = 100) {
@@ -91,4 +115,4 @@ async function search(query, limit = 8) {
   return merged;
 }
 
-module.exports = { getQuote, getGrades, getTarget, getHistory, getGradesLatestNews, getEarnings, getRatingsSnapshot, search };
+module.exports = { getQuote, getGrades, getTarget, getHistory, getGradesLatestNews, getEarnings, getRatingsSnapshot, search, getBars, getRawBars, getGradesStrict };
