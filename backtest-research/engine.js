@@ -257,6 +257,7 @@ function spyPortfolio(spy) {
 function yearly(spy, dayReturn, counts) {
   const years = {};
   let all = 1, peak = 1, maxDD = 0, first = null;
+  let peakDate = null, under = { days: 0, from: null, to: null, recovered: true };
   for (let j = 1; j < spy.dates.length; j++) {
     if (spy.dates[j] < C.SIGNALS_FROM) continue;
     if (first === null) first = spy.dates[j];
@@ -265,10 +266,17 @@ function yearly(spy, dayReturn, counts) {
     const r = dayReturn(j);
     y.equity *= 1 + r; y.peak = Math.max(y.peak, y.equity); y.maxDD = Math.min(y.maxDD, y.equity / y.peak - 1);
     y.days++; if (counts) y.positions += counts[j];
-    all *= 1 + r; peak = Math.max(peak, all); maxDD = Math.min(maxDD, all / peak - 1);
+    all *= 1 + r;
+    const atPeak = all >= peak;
+    peak = Math.max(peak, all); maxDD = Math.min(maxDD, all / peak - 1);
+    // Count a stretch below the peak up to the day it is regained, or to the end of the data.
+    const stretch = peakDate ? daysBetween(peakDate, spy.dates[j]) : 0;
+    const below = !atPeak || (peakDate && spy.idx.get(peakDate) < j - 1);
+    if (below && stretch > under.days) under = { days: stretch, from: peakDate, to: spy.dates[j], recovered: atPeak };
+    if (atPeak || !peakDate) peakDate = spy.dates[j];
   }
   const span = daysBetween(first, spy.dates[spy.dates.length - 1]) / 365.25;
-  return { years, total: all - 1, cagr: Math.pow(all, 1 / span) - 1, maxDD };
+  return { years, total: all - 1, cagr: Math.pow(all, 1 / span) - 1, maxDD, under };
 }
 
 module.exports = { STRATEGIES, simulate, monthlyChecks, lastBar, nextOpen, afterBars, gradeSession, trendRanks, runStrategy, controlPool, randomRun, portfolio, spyPortfolio };

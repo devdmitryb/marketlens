@@ -135,4 +135,4 @@ function main(args) {
   });
 }
 
-module.exports = { main };
+module.exports = { main, study };

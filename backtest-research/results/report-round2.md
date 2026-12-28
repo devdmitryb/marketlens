@@ -52,6 +52,41 @@ Pass needs all of: **a)** portfolio return per year above SPY in 2019-2023 and i
 
 - **4. TREND smooth** does NOT beat SPY in 2024-2026: not confirmed.
 
+<!-- round2b begin -->
+## Round 2b: variants 5, 8 and 10 with a relaxed drawdown limit
+
+**Criterion b) was relaxed after the first-sample results were seen and before any holdout result existed for these variants.** For variants 5, 8, 10 only, b) is now "worst drawdown not below -60%" instead of "no more than 10 points worse than SPY". a) and c) are unchanged.
+
+**Confirmed on the holdout: none.**
+
+On the first sample b) no longer tells anything: the new limit was chosen knowing these drawdowns. The tables and verdicts above are under the original rules.
+
+### First sample
+
+| Variant | Trades | Per year 2019-2023 | Per year 2024-2026 | Worst drawdown | Longest peak-to-peak | Random beaten: excess per trade | Random beaten: return per year | Excess per trade without best 1% | a | b (-60%) | c | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SPY buy and hold | - | 13.75% | 16.05% | -34.10% | 24.5 months (2022-01-03 to 2024-01-19) | - | - | - | - | - | - | - |
+| 5. TREND top 20 | 641 | 16.64% | 29.86% | -45.69% | 47.4 months (2021-02-09 to 2025-01-22) | 99% | 100% | -1.26% | yes | yes | yes | **PASS** |
+| 8. PULLBACK | 1316 | 24.18% | 34.98% | -50.64% | 45.3 months (2021-02-17 to 2024-11-27) | 100% | 100% | -0.46% | yes | yes | yes | **PASS** |
+| 10. INSIDERS | 401 | 26.81% | 28.46% | -56.68% | 34.3 months (2021-02-16 to 2023-12-26) | 100% | 100% | 0.31% | yes | yes | yes | **PASS** |
+
+### Holdout
+
+| Variant | Trades | Per year 2019-2023 | Per year 2024-2026 | Worst drawdown | Longest peak-to-peak | Random beaten: excess per trade | Random beaten: return per year | Excess per trade without best 1% | a | b (-60%) | c | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SPY buy and hold | - | 13.75% | 16.05% | -34.10% | 24.5 months (2022-01-03 to 2024-01-19) | - | - | - | - | - | - | - |
+| 5. TREND top 20 | 645 | 14.59% | 7.42% | -51.21% | 56.0 months (2021-02-08 to 2025-10-09) | 98% | 91% | -2.76% | no | yes | no | FAIL |
+| 8. PULLBACK | 1206 | 12.66% | 11.08% | -54.70% | 59.1 months (2021-02-10 to 2026-01-13) | 89% | 93% | -1.74% | no | yes | no | FAIL |
+| 10. INSIDERS | 427 | 3.00% | 7.27% | -50.23% | 49.5 months (2021-06-08 to 2025-07-23) | 11% | 23% | -7.23% | no | yes | no | FAIL |
+
+"Longest peak-to-peak" is the longest time the portfolio stayed below a previous high, in calendar time. The holdout has other symbols but the same years, so it does not test a different market.
+
+- First sample, trades open across a suspect price move (above 5x or below 0.2x overnight): none.
+- Holdout, trades open across a suspect price move (above 5x or below 0.2x overnight): 5: KYNB 2023-06-02 to 2023-07-05, return -85.46%; 5: RZLT 2025-12-02 to 2026-01-05, return -76.73%; 8: RZLT 2025-12-03 to 2026-01-02, return -76.14%; 10: ACRS 2023-09-11 to 2024-03-11, return -83.55%.
+- Look-ahead test on both samples: all identical.
+- Trades of this run are in trades-round2b.csv.
+<!-- round2b end -->
+
 ## How to read this
 
 - 11 variants were tested against the same history. With that many tries, one can pass by luck; the 95% test is per variant and does not correct for this.
