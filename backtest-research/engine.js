@@ -9,25 +9,42 @@ function monthlyChecks(spy) {
   return spy.dates.filter((d, i) => i && d.slice(0, 7) !== spy.dates[i - 1].slice(0, 7) && d >= C.SIGNALS_FROM);
 }
 
-// Momentum ranking of eligible stocks on each monthly check date.
+// Momentum ranking of the stocks eligible on one date; null if none is.
+function rankStocks(stocks, date) {
+  const rows = [];
+  for (const s of stocks) {
+    const i = s.idx.get(date);
+    if (i === undefined || i < 252 || !s.eligible[i]) continue;
+    rows.push({ symbol: s.symbol, ret: s.c[i - 21] / s.c[i - 252] - 1 });
+  }
+  if (!rows.length) return null;
+  rows.sort((a, b) => b.ret - a.ret);
+  return {
+    n: rows.length,
+    top: new Map(rows.slice(0, Math.ceil(rows.length * 0.1)).map((r, k) => [r.symbol, k + 1])),
+    holdCut: rows[Math.ceil(rows.length * 0.3) - 1].ret,
+  };
+}
+
+// Momentum ranking on each monthly check date.
 function trendRanks(spy, stocks) {
   const ranks = new Map();
   for (const date of monthlyChecks(spy)) {
-    const rows = [];
-    for (const s of stocks) {
-      const i = s.idx.get(date);
-      if (i === undefined || i < 252 || !s.eligible[i]) continue;
-      rows.push({ symbol: s.symbol, ret: s.c[i - 21] / s.c[i - 252] - 1 });
-    }
-    if (!rows.length) continue;
-    rows.sort((a, b) => b.ret - a.ret);
-    ranks.set(date, {
-      n: rows.length,
-      top: new Map(rows.slice(0, Math.ceil(rows.length * 0.1)).map((r, k) => [r.symbol, k + 1])),
-      holdCut: rows[Math.ceil(rows.length * 0.3) - 1].ret,
-    });
+    const r = rankStocks(stocks, date);
+    if (r) ranks.set(date, r);
   }
   return ranks;
+}
+
+// TREND entry condition for a stock in the top tenth.
+const trendEntry = (stock, i) => stock.sma200[i] !== null && stock.c[i] > stock.sma200[i];
+
+// Why TREND sells a holding at the check on bar j, or null to keep it.
+function trendExit(stock, j, date, cut) {
+  const mom = stock.c[j - 21] / stock.c[j - 252] - 1;
+  if (stock.c[j] < stock.sma200[j]) return `below 200-day average on ${date}`;
+  if (mom < cut) return `momentum ${(mom * 100).toFixed(1)}% under top-30% cut ${(cut * 100).toFixed(1)}% on ${date}`;
+  return null;
 }
 
 const lastBar = s => ({ idx: s.dates.length - 1, at: 'close', reason: s.delisted ? 'delisted' : 'end of data' });
@@ -41,7 +58,7 @@ function trendSignals(stock, ranks) {
   checks.forEach((date, m) => {
     const r = ranks.get(date), i = stock.idx.get(date);
     const rank = r.top.get(stock.symbol);
-    if (i === undefined || !rank || stock.sma200[i] === null || !(stock.c[i] > stock.sma200[i])) return;
+    if (i === undefined || !rank || !trendEntry(stock, i)) return;
     out.push({
       s: i,
       info: {
@@ -53,10 +70,8 @@ function trendSignals(stock, ranks) {
         for (let k = m + 1; k < checks.length; k++) {
           const j = stock.idx.get(checks[k]);
           if (j === undefined) continue;
-          const mom = stock.c[j - 21] / stock.c[j - 252] - 1;
-          const cut = ranks.get(checks[k]).holdCut;
-          if (stock.c[j] < stock.sma200[j]) return nextOpen(stock, j, `below 200-day average on ${checks[k]}`);
-          if (mom < cut) return nextOpen(stock, j, `momentum ${(mom * 100).toFixed(1)}% under top-30% cut ${(cut * 100).toFixed(1)}% on ${checks[k]}`);
+          const reason = trendExit(stock, j, checks[k], ranks.get(checks[k]).holdCut);
+          if (reason) return nextOpen(stock, j, reason);
         }
         return lastBar(stock);
       },
@@ -279,4 +294,4 @@ function yearly(spy, dayReturn, counts) {
   return { years, total: all - 1, cagr: Math.pow(all, 1 / span) - 1, maxDD, under };
 }
 
-module.exports = { STRATEGIES, simulate, monthlyChecks, lastBar, nextOpen, afterBars, gradeSession, trendRanks, runStrategy, controlPool, randomRun, portfolio, spyPortfolio };
+module.exports = { STRATEGIES, rankStocks, trendEntry, trendExit, simulate, monthlyChecks, lastBar, nextOpen, afterBars, gradeSession, trendRanks, runStrategy, controlPool, randomRun, portfolio, spyPortfolio };

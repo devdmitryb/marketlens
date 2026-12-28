@@ -300,6 +300,6 @@ function calcAnalystAccuracy(grades, history, currentPrice, windowDays = 90) {
 }
 
 module.exports = {
-  calcConservativeUpside, tallyGrades, hasFreshBuyGrade, calcMomentum, calcSignal,
+  calcConservativeUpside, classifyGrade, tallyGrades, hasFreshBuyGrade, calcMomentum, calcSignal,
   calcVolumeSignal, calcCombinedSignal, calcAnalystAccuracy,
 };

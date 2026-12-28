@@ -7,7 +7,10 @@ const jwt     = require('jsonwebtoken');
 const store   = require('./store');
 const db      = require('./db');
 const fmp     = require('./fmp');
+const { redact } = require('./redact');
 const { startCronJobs } = require('./cron');
+const { startAutoJob } = require('./auto/job');
+const autoRoutes = require('./auto/routes');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -53,7 +56,7 @@ app.post('/api/login', async (req, res) => {
 
     res.json({ token });
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -118,7 +121,7 @@ app.get('/api/me', auth, async (req, res) => {
     const { password_hash, ...safeUser } = user;
     res.json(safeUser);
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -128,7 +131,7 @@ app.get('/api/admin/users', auth, requireAdmin, async (req, res) => {
     const users = await db.getUsers();
     res.json(users);
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -149,7 +152,7 @@ app.post('/api/admin/users', auth, requireAdmin, async (req, res) => {
     const user = await db.createUser({ username, passwordHash, displayName, email, role });
     res.json(user);
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -162,7 +165,7 @@ app.delete('/api/admin/users/:id', auth, requireAdmin, async (req, res) => {
     await db.deleteUser(id);
     res.json({ ok: true });
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -176,7 +179,7 @@ app.post('/api/admin/users/:id/reset-password', auth, requireAdmin, async (req, 
     await db.updateUserPassword(id, passwordHash);
     res.json({ ok: true });
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -202,7 +205,7 @@ app.post('/api/admin/test-email', auth, requireAdmin, async (req, res) => {
     });
     res.json({ ok: true });
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -306,7 +309,7 @@ app.get('/api/quote/:sym', auth, async (req, res) => {
     res.json({ ...quote, fromCache: false });
   } catch(e) {
     if (cached) return res.json({ ...cached, fromCache: true, stale: true });
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -338,7 +341,7 @@ app.get('/api/grades/:sym', auth, async (req, res) => {
     res.json(data);
   } catch(e) {
     if (cached) return res.json(cached.data);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -370,7 +373,7 @@ app.get('/api/target/:sym', auth, async (req, res) => {
     res.json(data);
   } catch(e) {
     if (cached) return res.json(cached.data);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -388,7 +391,7 @@ app.get('/api/target-history/:sym', auth, async (req, res) => {
     res.json(rows);
   } catch(e) {
     console.error(`[db] getTargetHistory failed for ${sym}:`, e.message);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -442,7 +445,7 @@ app.get('/api/history/:sym', auth, async (req, res) => {
     // if a row ever comes through as a raw Date object
     res.json(rows.map(r => ({ ...r, date: new Date(r.date).toISOString().slice(0, 10) })));
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -474,7 +477,7 @@ app.get('/api/earnings/:sym', auth, async (req, res) => {
     res.json(data);
   } catch(e) {
     if (cached) return res.json(cached.data);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -507,7 +510,7 @@ app.get('/api/overview', auth, async (req, res) => {
     entries.forEach(([sym, data]) => { if (data) bySymbol[sym] = data; });
     res.json(bySymbol);
   } catch(e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: redact(e.message) });
   }
 });
 
@@ -648,6 +651,9 @@ app.post('/api/portfolio', auth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Auto accounts (read-only)
+app.use(autoRoutes(auth));
+
 // ── Trigger manual refresh ────────────────────────────────────────
 app.post('/api/refresh', auth, async (req, res) => {
   const { collectScreenerFeed, refreshNextSymbol } = require('./cron');
@@ -681,6 +687,7 @@ async function start() {
     console.log(`   Dashboard: http://localhost:${PORT}/dashboard.html`);
     console.log(`   API:       http://localhost:${PORT}/api/health\n`);
     startCronJobs();
+    startAutoJob();
   });
 }
 
