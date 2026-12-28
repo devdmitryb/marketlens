@@ -31,8 +31,8 @@ async function candidates() {
   return { total: bySymbol.size, clean };
 }
 
-function shuffled(list) {
-  const r = rng(C.SEED), a = [...list];
+function shuffled(list, seed) {
+  const r = rng(seed), a = [...list];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
@@ -121,7 +121,8 @@ function bigJumps(s) {
   return out;
 }
 
-async function load(dryRun) {
+async function load(dryRun, { seed = C.SEED, exclude = new Set() } = {}) {
+  const walked = new Set();
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   const { total, clean } = await candidates();
   const changes = await fmp.get('/symbol-change?limit=10000', 'lists/symbol-change');
@@ -146,9 +147,11 @@ async function load(dryRun) {
   }
   let dryActive = 0, dryDelisted = 0;
 
-  for (const row of shuffled(clean)) {
+  for (const row of shuffled(clean, seed)) {
+    if (exclude.has(row.symbol)) continue;
     if (dryRun ? dryActive + dryDelisted >= want : u.sampled >= want) break;
     const sym = row.symbol, f = fileName(sym), q = encodeURIComponent(sym);
+    walked.add(sym);
     const profile = (await fmp.get(`/profile?symbol=${q}`, `profile/${f}`))[0] || null;
     if (profile && (profile.isAdr || profile.isEtf || profile.isFund || (profile.country && profile.country !== 'US'))) {
       u.notCommon.push(sym);
@@ -194,7 +197,7 @@ async function load(dryRun) {
   }
   stocks.sort((a, b) => a.symbol < b.symbol ? -1 : 1);
   spy.input = { adj: await prices('SPY'), raw: await rawPrices('SPY'), today };
-  return { spy, stocks, universe: u };
+  return { spy, stocks, universe: u, walked };
 }
 
 module.exports = { load, buildStock };

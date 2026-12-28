@@ -157,11 +157,15 @@ function makeTrade(spy, stock, signalIdx, entry, exit) {
 
 // One open position per symbol.
 function runStrategy(spy, stocks, name, useStop, ranks) {
+  return simulate(spy, stocks, stock => name === 'TREND' ? trendSignals(stock, ranks)
+    : name === 'EARNINGS' ? earningsSignals(stock, false)
+    : name === 'EARNINGS-B' ? earningsSignals(stock, true) : analystSignals(stock), useStop);
+}
+
+function simulate(spy, stocks, signalsFor, useStop) {
   const trades = [];
   for (const stock of stocks) {
-    const signals = name === 'TREND' ? trendSignals(stock, ranks)
-      : name === 'EARNINGS' ? earningsSignals(stock, false)
-      : name === 'EARNINGS-B' ? earningsSignals(stock, true) : analystSignals(stock);
+    const signals = signalsFor(stock);
     signals.sort((a, b) => a.s - b.s);
     let openUntil = -1;
     for (const sig of signals) {
@@ -184,11 +188,11 @@ function runStrategy(spy, stocks, name, useStop, ranks) {
 }
 
 // Eligible (stock, bar) pairs per signal date, and the entry days available in each month.
-function controlPool(spy, stocks) {
+function controlPool(spy, stocks, floor = 0) {
   const byDate = new Map(), months = new Map();
   for (const stock of stocks) {
     for (let i = 0; i + 1 < stock.dates.length; i++) {
-      if (!stock.eligible[i] || stock.dates[i] < C.SIGNALS_FROM) continue;
+      if (!stock.eligible[i] || stock.dates[i] < C.SIGNALS_FROM || !(stock.adv30[i] > floor)) continue;
       if (!byDate.has(stock.dates[i])) byDate.set(stock.dates[i], []);
       byDate.get(stock.dates[i]).push([stock, i]);
     }
@@ -203,7 +207,7 @@ function controlPool(spy, stocks) {
 }
 
 // Same number of entries per month and same planned holding periods, random stock and day.
-function randomRun(spy, pool, template, useStop, seed) {
+function randomRun(spy, pool, template, useStop, seed, clip) {
   const r = rng(seed), held = new Map(), trades = [];
   let dropped = 0;
   for (const t of template) {
@@ -214,7 +218,8 @@ function randomRun(spy, pool, template, useStop, seed) {
       const [stock, i] = list[Math.floor(r() * list.length)];
       const entry = i + 1;
       const end = entry + t.planBars;
-      const planned = end < stock.dates.length ? { idx: end, at: t.planAt, reason: 'random' } : lastBar(stock);
+      let planned = end < stock.dates.length ? { idx: end, at: t.planAt, reason: 'random' } : lastBar(stock);
+      if (clip) planned = clip(stock, entry, planned);
       const spans = held.get(stock.symbol) || [];
       if (spans.some(([a, b]) => entry <= b && planned.idx >= a)) continue;
       const exit = execute(stock, entry, planned, useStop);
@@ -266,4 +271,4 @@ function yearly(spy, dayReturn, counts) {
   return { years, total: all - 1, cagr: Math.pow(all, 1 / span) - 1, maxDD };
 }
 
-module.exports = { STRATEGIES, trendRanks, runStrategy, controlPool, randomRun, portfolio, spyPortfolio };
+module.exports = { STRATEGIES, simulate, monthlyChecks, lastBar, nextOpen, afterBars, gradeSession, trendRanks, runStrategy, controlPool, randomRun, portfolio, spyPortfolio };

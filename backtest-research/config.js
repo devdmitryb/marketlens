@@ -1,6 +1,7 @@
 // Every rule and threshold of the study. Fixed before seeing results.
 module.exports = {
   SEED: 20260101,
+  HOLDOUT_SEED: 20270101,
   SAMPLE_SIZE: 800,
   DRY_ACTIVE: 15,
   DRY_DELISTED: 5,
@@ -16,5 +17,7 @@ module.exports = {
   // Reverse mergers can't be told apart from plain renames in the data, so they are listed by hand.
   REVERSE_MERGERS: { GRYP: 'Akerna merged into Gryphon Digital Mining (ticker change 2024-02-09)' },
   RANDOM_SEEDS: 100,
+  // Income rows whose accepted date is not after the period end count from this many days after it.
+  PLACEHOLDER_LAG_DAYS: 90,
   MIN_CALL_INTERVAL_MS: 500,   // 120 calls/min; the deployed app shares the key
 };

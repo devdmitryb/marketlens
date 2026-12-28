@@ -25,4 +25,14 @@ function firstAfter(dates, date) {
   }
   return lo;
 }
-module.exports = { rng, daysBetween, mean, quantile, firstAfter };
+const addDays = (date, n) => new Date(Date.parse(date) + n * 864e5).toISOString().slice(0, 10);
+
+// An income row with no real publication date: accepted on or before the last day of its own period.
+const isPlaceholder = r => !r.acceptedDate || r.acceptedDate.slice(0, 10) <= r.date;
+// First signal date on which an income row may be used.
+function usableFrom(r, placeholderLag) {
+  if (!isPlaceholder(r)) return addDays(r.acceptedDate.slice(0, 10), 1);
+  const assumed = addDays(r.date, placeholderLag);
+  return r.filingDate && r.filingDate >= assumed ? addDays(r.filingDate, 1) : assumed;
+}
+module.exports = { rng, daysBetween, mean, quantile, firstAfter, isPlaceholder, usableFrom };
