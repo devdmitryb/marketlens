@@ -1,6 +1,7 @@
 // PostgreSQL connection via Supabase
 const { Pool }  = require('pg');
 const bcrypt    = require('bcrypt');
+const { ACCOUNTS: AUTO_ACCOUNTS } = require('./auto/config');
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -156,12 +157,86 @@ async function initSchema() {
     `);
 
     await migrateToMultiUser(client);
+    await client.query(AUTO_SCHEMA);
 
     console.log('[db] Schema ready ✅');
   } finally {
     client.release();
   }
 }
+
+// ── Auto accounts (server/auto): written only by their own daily job ──
+const AUTO_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS auto_accounts (
+    id    TEXT PRIMARY KEY,
+    name  TEXT NOT NULL
+  );
+  ALTER TABLE auto_accounts ENABLE ROW LEVEL SECURITY;
+  INSERT INTO auto_accounts (id, name) VALUES
+    ${AUTO_ACCOUNTS.map(a => `('${a.id}', '${a.name}')`).join(', ')}
+  ON CONFLICT (id) DO NOTHING;
+
+  CREATE TABLE IF NOT EXISTS auto_positions (
+    id               SERIAL PRIMARY KEY,
+    account_id       TEXT NOT NULL REFERENCES auto_accounts(id),
+    symbol           TEXT NOT NULL,
+    status           TEXT NOT NULL CHECK (status IN ('pending', 'open', 'closing', 'closed', 'cancelled')),
+    signal_date      DATE NOT NULL,
+    entry_date       DATE,
+    entry_price      DOUBLE PRECISION,
+    entry_adj        DOUBLE PRECISION,
+    exit_signal_date DATE,
+    exit_date        DATE,
+    exit_at          TEXT,
+    exit_price       DOUBLE PRECISION,
+    exit_reason      TEXT,
+    last_date        DATE,
+    last_price       DOUBLE PRECISION,
+    ret              DOUBLE PRECISION,
+    spy_ret          DOUBLE PRECISION,
+    record           JSONB NOT NULL,
+    caught_up        BOOLEAN NOT NULL DEFAULT FALSE,
+    shadows          TEXT REFERENCES auto_accounts(id),
+    twin_id          INTEGER UNIQUE REFERENCES auto_positions(id),
+    created_at       TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (account_id, symbol, signal_date)
+  );
+  ALTER TABLE auto_positions ENABLE ROW LEVEL SECURITY;
+
+  CREATE TABLE IF NOT EXISTS auto_prices (
+    symbol     TEXT NOT NULL,
+    date       DATE NOT NULL,
+    open       DOUBLE PRECISION NOT NULL,
+    high       DOUBLE PRECISION NOT NULL,
+    low        DOUBLE PRECISION NOT NULL,
+    close      DOUBLE PRECISION NOT NULL,
+    volume     DOUBLE PRECISION,
+    raw_close  DOUBLE PRECISION,
+    raw_volume DOUBLE PRECISION,
+    PRIMARY KEY (symbol, date)
+  );
+  ALTER TABLE auto_prices ENABLE ROW LEVEL SECURITY;
+
+  CREATE TABLE IF NOT EXISTS auto_state (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    last_day    DATE,
+    last_run_at TIMESTAMPTZ,
+    status      TEXT,
+    error_count INTEGER NOT NULL DEFAULT 0,
+    message     TEXT
+  );
+  ALTER TABLE auto_state ENABLE ROW LEVEL SECURITY;
+  INSERT INTO auto_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+  CREATE TABLE IF NOT EXISTS auto_errors (
+    day     DATE NOT NULL,
+    symbol  TEXT NOT NULL,
+    held    BOOLEAN NOT NULL DEFAULT FALSE,
+    message TEXT,
+    PRIMARY KEY (day, symbol)
+  );
+  ALTER TABLE auto_errors ENABLE ROW LEVEL SECURITY;
+`;
 
 // ── Multiuser migration: add user_id, backfill onto a bootstrap admin ──
 async function migrateToMultiUser(client) {

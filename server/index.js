@@ -9,6 +9,8 @@ const db      = require('./db');
 const fmp     = require('./fmp');
 const { redact } = require('./redact');
 const { startCronJobs } = require('./cron');
+const { startAutoJob } = require('./auto/job');
+const autoRoutes = require('./auto/routes');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -649,6 +651,9 @@ app.post('/api/portfolio', auth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Auto accounts (read-only)
+app.use(autoRoutes(auth));
+
 // ── Trigger manual refresh ────────────────────────────────────────
 app.post('/api/refresh', auth, async (req, res) => {
   const { collectScreenerFeed, refreshNextSymbol } = require('./cron');
@@ -682,6 +687,7 @@ async function start() {
     console.log(`   Dashboard: http://localhost:${PORT}/dashboard.html`);
     console.log(`   API:       http://localhost:${PORT}/api/health\n`);
     startCronJobs();
+    startAutoJob();
   });
 }
 

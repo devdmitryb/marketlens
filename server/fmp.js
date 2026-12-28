@@ -55,6 +55,17 @@ async function getHistory(sym, fromDate) {
   return arr;
 }
 
+// The calls below throw on anything but a list. getHistory and getGrades turn an error body into "no
+// data", which the auto accounts must not mistake for a stock that stopped trading.
+async function getList(path) {
+  const data = await fmpFetch(path);
+  if (!Array.isArray(data)) throw new Error(redact(`FMP error: unexpected response on ${path}: ${JSON.stringify(data).slice(0, 200)}`));
+  return data;
+}
+const getBars = (sym, from) => getList(`/historical-price-eod/full?symbol=${encodeURIComponent(sym)}&from=${from}`);
+const getRawBars = (sym, from) => getList(`/historical-price-eod/non-split-adjusted?symbol=${encodeURIComponent(sym)}&from=${from}`);
+const getGradesStrict = sym => getList(`/grades?symbol=${encodeURIComponent(sym)}`);
+
 // Latest analyst news feed
 async function getGradesLatestNews(limit = 100) {
   const data = await fmpFetch(`/grades-latest-news?limit=${limit}`);
@@ -104,4 +115,4 @@ async function search(query, limit = 8) {
   return merged;
 }
 
-module.exports = { getQuote, getGrades, getTarget, getHistory, getGradesLatestNews, getEarnings, getRatingsSnapshot, search };
+module.exports = { getQuote, getGrades, getTarget, getHistory, getGradesLatestNews, getEarnings, getRatingsSnapshot, search, getBars, getRawBars, getGradesStrict };

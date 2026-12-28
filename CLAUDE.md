@@ -56,6 +56,9 @@ This applies to ALL new tables without exception.
 - `/api/grades/:sym` and `/api/target/:sym` are cached in `grades_cache`/`target_cache` with a 6h TTL, refreshed only inside the cron job (not on direct API hits).
 - `/api/screener` and `/api/signals` never call FMP directly — they only ever serve what cron already wrote to disk.
 
+### Auto accounts (`server/auto/`)
+A forward test with play money: Trend, Pullback, Trend Top 20 and a random control, on the frozen universe in `universe.json`. The job runs hourly at :40 ET, separate from `cron.js`, and only does work when a session is unprocessed. It writes only to the `auto_*` tables. The trading rules are the functions in `backtest-research/engine.js` and `variants.js`, shared with the backtest, so changing them there changes the running test. No signals before `START` in `config.js`. `npm run auto:dry-run` prints a day's signals without writing.
+
 ### Cron jobs drive all background data collection (`server/cron.js`)
 Three jobs, scheduled with `node-cron` in America/New_York time and also run once on server startup:
 1. `collectScreenerFeed` — pulls the latest analyst-grade news feed, dedupes by `newsURL`, keeps a rolling 90-day window in `screener`.
