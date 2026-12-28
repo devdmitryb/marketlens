@@ -1563,6 +1563,35 @@
     .toast.show { opacity: 1; }
     .toast.toast-success { background: var(--accent2); }
     .toast.toast-error   { background: var(--danger); color: #fff; }
+
+    /* The header buttons take a second line instead of pushing the page sideways. */
+    @media (min-width: 769px) {
+      nav { flex-wrap: wrap; min-width: 0; }
+    }
+
+    /* ── AUTO ACCOUNTS ── */
+    .auto-status { font-size: 0.8rem; color: var(--text-dim); margin-bottom: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+    .auto-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .auto-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .auto-card h3 { font-size: 0.9rem; margin-bottom: 8px; }
+    .auto-card .stat-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+    .auto-card .auto-sub { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.72rem; color: var(--text-dim); }
+    .auto-up { color: var(--accent2) !important; }
+    .auto-down { color: var(--danger) !important; }
+    .auto-controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    .auto-controls select { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 6px 10px; }
+    .auto-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .auto-table th { text-align: left; color: var(--text-dim); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    .auto-table td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .auto-table .num { text-align: right; font-family: var(--mono); white-space: nowrap; }
+    .auto-table tr.auto-row { cursor: pointer; }
+    .auto-table small { display: block; color: var(--text-dim); font-size: 0.7rem; }
+    .auto-record { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .auto-errors { margin-top: 20px; font-size: 0.75rem; color: var(--text-dim); overflow-wrap: anywhere; }
+    @media (max-width: 768px) {
+      .auto-table .wide { display: none; }
+      .auto-table td, .auto-table th { padding: 7px 4px; }
+    }
   </style>
 </head>
 <body>
@@ -1596,6 +1625,7 @@
     <button onclick="showPage('signallog')" id="nav-signallog">📓 Signal Log</button>
     <button onclick="showPage('signalevents')" id="nav-signalevents">⚡ Events</button>
     <button onclick="showPage('practice')">Practice</button>
+    <button onclick="showPage('auto')">Auto</button>
     <button onclick="showPage('backtest')">🔬 Backtest</button>
     <button onclick="showPage('chart')">📈 Chart</button>
     <button onclick="showPage('admin')" id="nav-admin" style="display:none">🛡️ Admin</button>
@@ -2143,6 +2173,22 @@
 
   </div>
 
+  <!-- ═══ AUTO ACCOUNTS PAGE ═══ -->
+  <div class="page" id="page-auto">
+    <div class="section-title">Auto accounts</div>
+    <div class="auto-status" id="autoStatus">Loading…</div>
+    <div class="auto-cards" id="autoCards"></div>
+    <div class="auto-controls">
+      <div class="portfolio-tabs" style="margin-bottom:0">
+        <button class="ptab active" id="autoTabOpen" onclick="setAutoTab('open')">Open</button>
+        <button class="ptab" id="autoTabClosed" onclick="setAutoTab('closed')">Closed</button>
+      </div>
+      <select id="autoAccount" onchange="renderAutoTable()"><option value="">All accounts</option></select>
+    </div>
+    <div id="autoTable"></div>
+    <div class="auto-errors" id="autoErrors"></div>
+  </div>
+
   <!-- ═══ ADMIN PAGE ═══ -->
   <div class="page" id="page-admin">
 
@@ -2464,6 +2510,9 @@
       const needsLoad = syms.some(s => !stockData[s]);
       if (needsLoad) refreshPortfolioSignals();
     }
+    if (name === 'auto') {
+      loadAutoPage();
+    }
     if (name === 'signallog') {
       localStorage.setItem('slog_last_visit', Date.now());
       updateSlogBadge();
@@ -2653,6 +2702,151 @@
       btn.textContent = original;
       btn.disabled = false;
     }
+  }
+
+  // ══════════════════════════════════════════
+  //  AUTO ACCOUNTS (read-only; written by the server job)
+  // ══════════════════════════════════════════
+  let autoData = null;
+  let autoTab = 'open';
+  let autoLimit = 200;
+  const autoExpanded = new Set();
+
+  const autoKnown = x => x !== null && x !== undefined;
+  const autoPct = x => autoKnown(x) ? `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%` : '—';
+  const autoMoney = x => autoKnown(x) ? `${x < 0 ? '−' : '+'}$${Math.abs(x).toFixed(0)}` : '—';
+  const autoPrice = x => autoKnown(x) ? `$${x.toFixed(2)}` : '—';
+  const autoTone = x => !autoKnown(x) || x === 0 ? '' : x > 0 ? 'auto-up' : 'auto-down';
+  const autoStat = (label, value, tone = '') =>
+    `<div class="stat-row"><span class="stat-label">${label}</span><span class="stat-value ${tone}">${value}</span></div>`;
+
+  async function loadAutoPage() {
+    const status = document.getElementById('autoStatus');
+    try {
+      // Longer timeout than smartFetch: a sleeping server needs time to wake up.
+      const res = await fetch(`${SERVER_URL}/api/auto`, { headers: { 'x-app-token': APP_TOKEN }, signal: AbortSignal.timeout(60000) });
+      if (!res.ok) throw new Error(`Server error: ${res.status}`);
+      autoData = await res.json();
+    } catch (e) {
+      status.textContent = `Could not load the auto accounts: ${e.message}`;
+      return;
+    }
+    const select = document.getElementById('autoAccount');
+    if (select.options.length === 1) {
+      autoData.accounts.forEach(a => select.add(new Option(a.name, a.id)));
+    }
+    renderAutoStatus();
+    renderAutoCards();
+    renderAutoTable();
+    renderAutoErrors();
+  }
+
+  function autoRunText() {
+    const s = autoData.state;
+    if (!s.lastRunAt) return 'not run yet';
+    const when = new Date(s.lastRunAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+    return `${when} · ${s.status}${s.errorCount ? ` · errors: ${s.errorCount}` : ''}`;
+  }
+
+  function renderAutoStatus() {
+    const s = autoData.state;
+    document.getElementById('autoStatus').innerHTML =
+      `Play money, $${autoData.size} per signal. First signals on or after ${escapeHtml(autoData.start)}.<br>` +
+      `Last job run: ${escapeHtml(autoRunText())}${s.message ? ` — ${escapeHtml(s.message)}` : ''}`;
+  }
+
+  function renderAutoCards() {
+    document.getElementById('autoCards').innerHTML = autoData.accounts.map(a => {
+      const total = a.pnlClosed + a.pnlOpen;
+      const shadows = (a.byShadow || []).map(x =>
+        `${escapeHtml(x.name)} twins: <span class="${autoTone(x.pnlClosed + x.pnlOpen)}">${autoMoney(x.pnlClosed + x.pnlOpen)}</span>, vs SPY ${autoPct(x.meanExcess)}`);
+      return `<div class="auto-card">
+        <h3>${escapeHtml(a.name)}</h3>
+        ${autoStat('Open / closed', `${a.open} / ${a.closed}${a.pending ? ` (+${a.pending} pending)` : ''}`)}
+        ${autoStat('Winners (closed)', autoKnown(a.winners) ? `${Math.round(a.winners * 100)}%` : '—')}
+        ${autoStat('Total P/L', autoMoney(total), autoTone(total))}
+        ${autoStat('closed / open', `${autoMoney(a.pnlClosed)} / ${autoMoney(a.pnlOpen)}`)}
+        ${autoStat('Avg per trade', autoPct(a.meanReturn), autoTone(a.meanReturn))}
+        ${autoStat('SPY, same dates', autoPct(a.meanSpy))}
+        ${autoStat('vs SPY per trade', autoPct(a.meanExcess), autoTone(a.meanExcess))}
+        <div class="auto-sub">${shadows.length ? shadows.join('<br>') + '<br>' : ''}Last run: ${escapeHtml(autoRunText())}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function setAutoTab(tab) {
+    autoTab = tab;
+    autoLimit = 200;
+    document.getElementById('autoTabOpen').classList.toggle('active', tab === 'open');
+    document.getElementById('autoTabClosed').classList.toggle('active', tab === 'closed');
+    renderAutoTable();
+  }
+
+  function toggleAutoRow(id) {
+    if (!autoExpanded.delete(id)) autoExpanded.add(id);
+    renderAutoTable();
+  }
+
+  function showMoreAuto() {
+    autoLimit += 200;
+    renderAutoTable();
+  }
+
+  function autoRecordHtml(p) {
+    const r = p.record;
+    const fields = [
+      ['Signal date', p.signalDate], ['Entry date', p.entryDate || 'next open'], ['Entry price', autoPrice(p.entryPrice)],
+      ['Rank', r.rank ?? '—'], ['Momentum', autoPct(r.momentum)], ['vs 200-day avg', autoPct(r.aboveSma200)],
+      ['5-day change', autoPct(r.change5d)],
+      ['Dollar volume', autoKnown(r.dollarVolume) ? `$${(r.dollarVolume / 1e6).toFixed(1)}M` : '—'],
+      ['SPY vs 200-day', !autoKnown(r.spyAbove200) ? '—' : r.spyAbove200 ? 'above' : 'below'],
+      ['Buy grades, 90d', r.buyGrades90d ?? '—'], ['Sector', r.sector || '—'], ['Industry', r.industry || '—'],
+      ['Caught up', p.caughtUp ? 'yes' : 'no'],
+    ];
+    if (p.shadows) fields.push(['Shadows', `${p.shadows}: ${p.twinSymbol || ''}`]);
+    if (p.exitReason) fields.push(['Exit', `${p.exitDate || 'next open'}: ${p.exitReason}`]);
+    return `<div class="auto-record">${fields.map(([k, v]) => `<div><small>${k}</small>${escapeHtml(String(v))}</div>`).join('')}</div>`;
+  }
+
+  function renderAutoTable() {
+    if (!autoData) return;
+    const account = document.getElementById('autoAccount').value;
+    const names = Object.fromEntries(autoData.accounts.map(a => [a.id, a.name]));
+    const rows = autoData.positions
+      .filter(p => (p.status === 'closed') === (autoTab === 'closed') && (!account || p.account === account))
+      .sort((a, b) => (b.exitDate || b.signalDate).localeCompare(a.exitDate || a.signalDate) || a.symbol.localeCompare(b.symbol));
+    const box = document.getElementById('autoTable');
+    if (!rows.length) {
+      box.innerHTML = `<div class="empty-state"><p>No ${autoTab} positions yet.</p></div>`;
+      return;
+    }
+    const body = rows.slice(0, autoLimit).map(p => {
+      const excess = autoKnown(p.ret) && autoKnown(p.spyRet) ? p.ret - p.spyRet : null;
+      const note = [names[p.account], p.status === 'pending' ? 'entry pending' : p.entryDate,
+        p.status === 'closing' ? 'exit pending' : '', p.status === 'closed' ? `to ${p.exitDate}` : '',
+        p.caughtUp ? 'caught up' : ''].filter(Boolean).join(' · ');
+      const pnl = autoKnown(p.ret) ? p.ret * autoData.size : null;
+      const row = `<tr class="auto-row" onclick="toggleAutoRow(${p.id})">
+        <td><b>${escapeHtml(p.symbol)}</b><small>${escapeHtml(note)}</small></td>
+        <td class="num wide">${autoPrice(p.entryPrice)}</td>
+        <td class="num wide">${autoPrice(autoTab === 'closed' ? p.exitPrice : p.lastPrice)}</td>
+        <td class="num ${autoTone(pnl)}">${autoMoney(pnl)}<small>${autoPct(p.ret)}</small></td>
+        <td class="num ${autoTone(excess)}">${autoPct(excess)}</td>
+      </tr>`;
+      return autoExpanded.has(p.id) ? `${row}<tr><td colspan="5">${autoRecordHtml(p)}</td></tr>` : row;
+    }).join('');
+    box.innerHTML = `<table class="auto-table"><thead><tr>
+        <th>Symbol</th><th class="num wide">Entry</th><th class="num wide">${autoTab === 'closed' ? 'Exit' : 'Last'}</th>
+        <th class="num">P/L</th><th class="num">vs SPY</th>
+      </tr></thead><tbody>${body}</tbody></table>` +
+      (rows.length > autoLimit ? `<button class="btn secondary" onclick="showMoreAuto()">Show more (${rows.length - autoLimit})</button>` : '');
+  }
+
+  function renderAutoErrors() {
+    const list = autoData.errors;
+    document.getElementById('autoErrors').innerHTML = !list.length ? '' :
+      `<div class="section-title">Data errors (latest ${list.length})</div>` + list.map(e =>
+        `<div>${escapeHtml(e.day)} · <b>${escapeHtml(e.symbol)}</b>${e.held ? ' (held, left unchanged)' : ''} — ${escapeHtml(e.message || '')}</div>`).join('');
   }
 
   function escapeHtml(str) {
